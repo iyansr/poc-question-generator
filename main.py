@@ -5,15 +5,13 @@ import mimetypes
 import os
 from typing import List, Optional
 
-# --- UPDATED: Import load_dotenv ---
+# --- Import load_dotenv ---
 from dotenv import load_dotenv
 
 # --- LangChain & LangGraph Core Imports ---
 from langchain.agents import create_agent
 from langchain_chroma import Chroma
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
-from langchain_core.output_parsers import PydanticOutputParser
-from langchain_core.prompts import PromptTemplate
 from langchain_core.tools import tool
 from langchain_openai import ChatOpenAI, OpenAIEmbeddings
 from langchain_text_splitters import RecursiveCharacterTextSplitter
@@ -24,11 +22,12 @@ from mistralai.models.documenturlchunk import DocumentURLChunkTypedDict
 from pydantic import BaseModel, Field, SecretStr
 from tavily import TavilyClient
 
-# --- UPDATED: Load environment variables from .env file ---
+# --- Load environment variables from .env file ---
 load_dotenv()
 
-
 # --- 1. Define Structured Output Models ---
+
+
 class Answer(BaseModel):
     """Represents a single answer option."""
 
@@ -64,6 +63,7 @@ class QuestionSet(BaseModel):
 
 
 # --- 2. Setup and Initialization ---
+
 # Initialize Mistral OCR client
 mistral_client = Mistral(api_key=os.environ["MISTRAL_API_KEY"])
 
@@ -96,8 +96,9 @@ Indonesian National Curriculum (Kurikulum Merdeka):
 - Encourages critical thinking, creativity, collaboration, and communication (4C skills).
 """
 
-
 # --- 3. Define Tools for the Agent ---
+
+
 @tool
 def parse_document(file_path: str) -> str:
     """Parse a document using Mistral OCR and return the extracted text."""
@@ -106,10 +107,10 @@ def parse_document(file_path: str) -> str:
         with open(file_path, "rb") as f:
             encoded = base64.b64encode(f.read()).decode("utf-8")
 
-            document: DocumentURLChunkTypedDict = {
-                "type": "document_url",
-                "document_url": f"data:{mime};base64,{encoded}",
-            }
+        document: DocumentURLChunkTypedDict = {
+            "type": "document_url",
+            "document_url": f"data:{mime};base64,{encoded}",
+        }
 
         ocr_response = mistral_client.ocr.process(
             model="mistral-ocr-latest",
@@ -126,6 +127,7 @@ def parse_document(file_path: str) -> str:
             return "\n\n".join([p.get("markdown", "") for p in raw_pages])
 
         return str(ocr_response)
+
     except Exception as e:
         return f"Error parsing document: {str(e)}"
 
@@ -151,11 +153,13 @@ def search_web(query: str) -> str:
     try:
         client = TavilyClient(api_key=os.environ["TAVILY_API_KEY"])
         response = client.search(query, search_depth="advanced")
+
         results = []
         for result in response.get("results", []):
             title = result.get("title", "No Title")
             content = result.get("content", "No Content Available")
             results.append(f"Title: {title}\nContent: {content}\n")
+
         return "\n".join(results) if results else "No results found from Tavily."
     except Exception as e:
         return f"Error searching web with Tavily: {str(e)}"
@@ -167,10 +171,12 @@ def retrieve_from_vector_store(query: str) -> str:
     try:
         retriever = vector_store.as_retriever(search_kwargs={"k": 5})
         docs = retriever.invoke(query)
+
         results = []
         for doc in docs:
             source = doc.metadata.get("source", "Unknown")
             results.append(f"Source: {source}\nContent: {doc.page_content}\n")
+
         return "\n".join(results) if results else "No relevant documents found."
     except Exception as e:
         return f"Error retrieving from vector store: {str(e)}"
@@ -178,80 +184,85 @@ def retrieve_from_vector_store(query: str) -> str:
 
 tools = [parse_document, store_in_vector_store, search_web, retrieve_from_vector_store]
 
-
 # --- 4. Agent Creation ---
+
+
 def generate_structured_questions_with_llm(content: str, num_questions: int) -> str:
-    """Generates structured questions in Bahasa Indonesia using a dedicated LLM call for reliability."""
-    parser = PydanticOutputParser(pydantic_object=QuestionSet)
-    format_instructions = parser.get_format_instructions()
+    """
+    Generates structured questions in Bahasa Indonesia using create_agent
+    with the response_format parameter for reliable structured output.
+    """
 
-    prompt = PromptTemplate(
-        template="""Berdasarkan konten berikut, buatlah {num_questions} soal dalam Bahasa Indonesia.
+    system_prompt = f"""Berdasarkan konten berikut, buatlah {num_questions} soal dalam Bahasa Indonesia.
 
-Konteks Kurikulum:
-{context}
+    Konteks Kurikulum:
+    {INDONESIAN_CURRICULUM_CONTEXT}
 
-Konten: {content}
+    INSTRUKSI PENTING:
+    - SEMUA soal, jawaban, topik, dan penjelasan HARUS ditulis dalam Bahasa Indonesia yang baik dan benar.
+    - Jenis soal yang dapat dibuat: "Pilihan Ganda", "Isian Singkat", "Benar/Salah", "Esai Pendek".
+    - **UNTUK SOAL "Pilihan Ganda", WAJIB MEMBUAT TEPAT 4 (EMPAT) PILIHAN JAWABAN (a, b, c, d).**
+    - **DARI 4 PILIHAN JAWABAN TERSEBUT, HANYA ADA TEPAT 1 (SATU) JAWABAN YANG BENAR (is_correct: true).**
+    - Untuk soal Benar/Salah: buat 2 pilihan (a. Benar, b. Salah) dan tandai jawaban yang benar.
+    - Tingkat kesulitan harus salah satu dari: "Mudah", "Sedang", atau "Sulit".
+    - Berikan penjelasan (rationale) dalam Bahasa Indonesia mengapa soal ini relevan dan mengapa jawaban yang benar adalah benar.
+    - Sesuaikan soal dengan Kurikulum Merdeka Indonesia.
+    """
 
-INSTRUKSI PENTING:
-- SEMUA soal, jawaban, topik, dan penjelasan HARUS ditulis dalam Bahasa Indonesia yang baik dan benar.
-- Jenis soal yang dapat dibuat: "Pilihan Ganda", "Isian Singkat", "Benar/Salah", "Esai Pendek".
-- **UNTUK SOAL "Pilihan Ganda", WAJIB MEMBUAT TEPAT 4 (EMPAT) PILIHAN JAWABAN (a, b, c, d).**
-- **DARI 4 PILIHAN JAWABAN TERSEBUT, HANYA ADA TEPAT 1 (SATU) JAWABAN YANG BENAR (is_correct: true).**
-- Untuk soal Benar/Salah: buat 2 pilihan (a. Benar, b. Salah) dan tandai jawaban yang benar.
-- Untuk soal Isian Singkat atau Esai: berikan 1-2 contoh jawaban yang benar dengan is_correct: true.
-- Tingkat kesulitan harus salah satu dari: "Mudah", "Sedang", atau "Sulit".
-- Setiap soal harus memiliki field "answers" yang berisi array pilihan jawaban.
-- Berikan penjelasan (rationale) dalam Bahasa Indonesia mengapa soal ini relevan dan mengapa jawaban yang benar adalah benar.
-- Sesuaikan soal dengan Kurikulum Merdeka Indonesia.
-
-Contoh format jawaban untuk Pilihan Ganda:
-"answers": [
-    {{"option": "a", "text": "Jawaban A", "is_correct": false}},
-    {{"option": "b", "text": "Jawaban B", "is_correct": true}},
-    {{"option": "c", "text": "Jawaban C", "is_correct": false}},
-    {{"option": "d", "text": "Jawaban D", "is_correct": false}}
-]
-
-{format_instructions}""",
-        input_variables=["content", "num_questions", "context"],
-        partial_variables={
-            "format_instructions": format_instructions,
-            "context": INDONESIAN_CURRICULUM_CONTEXT,
-        },
+    # Create an agent specifically for structured generation
+    # response_format=QuestionSet automatically handles schema validation and retries
+    agent = create_agent(
+        model=llm,
+        tools=[],  # No external tools needed for this generation step
+        system_prompt=system_prompt,
+        response_format=QuestionSet,
     )
 
-    chain = prompt | llm | parser
-    return chain.invoke({"content": content, "num_questions": num_questions}).json()
+    # Invoke the agent using HumanMessage to satisfy strict type checking
+    result = agent.invoke({"messages": [HumanMessage(content=f"Konten: {content}")]})
+
+    # The structured object is available directly in the 'structured_response' key
+    structured_data = result["structured_response"]
+
+    # Return as JSON string to maintain compatibility with the existing main() logic
+    return structured_data.model_dump_json()
 
 
+# The Main Retrieval Agent
 agent_prompt = (
     "You are a helpful research assistant. Your task is to process the user's request "
     "by using the available tools to gather information. For document sources, parse the document, "
     "store its content, and then retrieve relevant information. For web sources, search the web and store the results. "
     "After gathering the information, provide a summary of the content you found."
 )
+
 agent = create_agent(model=llm, tools=tools, system_prompt=agent_prompt)
 
 
 # --- 5. Main Execution Logic (CLI) ---
+
+
 def main():
     """Main function to run the CLI application."""
     parser = argparse.ArgumentParser(
         description="Generate questions from a document or web search based on the Indonesian curriculum."
     )
+
     parser.add_argument(
         "--source",
         choices=["document", "web"],
         required=True,
         help="The source of the content: 'document' or 'web'.",
     )
+
     parser.add_argument(
         "--path", help="Path to the document file (required if source is 'document')."
     )
+
     parser.add_argument(
         "--query", help="Web search query (required if source is 'web')."
     )
+
     parser.add_argument(
         "--num-questions",
         type=int,
@@ -305,7 +316,7 @@ def main():
                     tool_name = tool_call.get("name", "unknown")
                     tool_args = tool_call.get("args", {})
                     print(f"\n🔧 Calling Tool: {tool_name}")
-                    print(f"   Arguments: {json.dumps(tool_args, indent=2)}")
+                    print(f"  Arguments: {json.dumps(tool_args, indent=2)}")
 
         # Handle tool responses
         elif isinstance(last_message, ToolMessage):
@@ -314,11 +325,11 @@ def main():
             print(f"\n✅ Tool Result from {tool_name}:")
             # Truncate long results for readability
             if len(content) > 500:
-                print(f"   {content[:500]}... (truncated)")
+                print(f"  {content[:500]}... (truncated)")
             else:
-                print(f"   {content}")
+                print(f"  {content}")
 
-    print("\n" + "=" * 80)
+            print("\n" + "=" * 80)
 
     # Get final summary
     if agent_summary_parts:
@@ -332,13 +343,15 @@ def main():
     print(agent_summary)
     print("-" * 80)
 
-    print("\n⚙️  Generating structured questions...")
+    print("\n⚙️ Generating structured questions...")
+
     structured_output_json = generate_structured_questions_with_llm(
         agent_summary, args.num_questions
     )
 
     print("\n📝 Soal yang Dihasilkan:")
     print("=" * 80)
+
     try:
         parsed_json = json.loads(structured_output_json)
 
@@ -357,7 +370,7 @@ def main():
                 correct_answers = []
                 for answer in answers:
                     marker = "✓" if answer["is_correct"] else " "
-                    print(f"  [{marker}] {answer['option']}. {answer['text']}")
+                    print(f" [{marker}] {answer['option']}. {answer['text']}")
                     if answer["is_correct"]:
                         correct_answers.append(answer["option"])
 
@@ -375,7 +388,7 @@ def main():
     except json.JSONDecodeError:
         print("Could not parse output as JSON. Raw output:")
         print(structured_output_json)
-    print("=" * 80)
+        print("=" * 80)
 
 
 if __name__ == "__main__":
