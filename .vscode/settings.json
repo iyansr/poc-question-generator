@@ -1,0 +1,21 @@
+{
+  "python.defaultInterpreterPath": "./.venv/bin/python",
+  "editor.formatOnSave": true,
+  "editor.codeActionsOnSave": {
+    "source.fixAll.ruff": "explicit",
+    "source.organizeImports.ruff": "explicit"
+  },
+  "[python]": {
+    "editor.defaultFormatter": "charliermarsh.ruff",
+    "editor.formatOnSave": true,
+    "editor.codeActionsOnSave": {
+      "source.fixAll.ruff": "explicit",
+      "source.organizeImports.ruff": "explicit"
+    }
+  },
+  "ruff.configuration": "./pyproject.toml",
+  "ruff.configurationPreference": "filesystemFirst",
+  "python.analysis.diagnosticMode": "workspace",
+  "ruff.lint.enable": true,
+  "ruff.nativeServer": "on"
+}
